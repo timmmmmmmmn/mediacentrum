@@ -1,0 +1,92 @@
+# Bouwt en test Mediacentrum voor Windows en Mac. Bij een tag (v0.2.0 …) komen de installer en
+# de Mac-app samen in één uitgave; de updater in de app vindt die zelf.
+name: bouw
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["site/**", "*.md"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: pwsh } }
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: FFmpeg ophalen
+        run: |
+          gh release download latest --repo BtbN/FFmpeg-Builds -p 'ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip' -O ffmpeg.zip
+          Expand-Archive ffmpeg.zip $env:RUNNER_TEMP/ff
+          $d = (Get-ChildItem $env:RUNNER_TEMP/ff -Directory)[0].FullName
+          "FFMPEG_DIR=$d" >> $env:GITHUB_ENV
+      - run: cargo build --release
+      - name: Installer maken
+        run: |
+          New-Item -ItemType Directory pak | Out-Null
+          Copy-Item target/release/mediacentrum.exe pak/Mediacentrum.exe
+          foreach ($l in 'avformat','avcodec','avutil','swscale','swresample') { Copy-Item "$env:FFMPEG_DIR/bin/$l-*.dll" pak/ }
+          Copy-Item LICENTIES.txt pak/
+          $n = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $n)) { choco install nsis -y --no-progress | Out-Null }
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & $n -V2 "-DVERSIE=$v" "-DBRON=$PWD\pak" windows\installer.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item windows/Mediacentrum-Setup.exe
+      - name: Installeren en uitproberen
+        run: ./windows/proef.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: proef-windows, path: proef/*.png }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: windows/Mediacentrum-Setup.exe }
+
+  mac:
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      FFMPEG_DIR: /tmp/ff
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: ff
+        with: { path: /tmp/ff, key: ff-9.1-mac-1 }
+      - name: FFmpeg bouwen (LGPL, zonder extra bibliotheken)
+        if: steps.ff.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 -b release/9.1 https://github.com/FFmpeg/FFmpeg /tmp/bron && cd /tmp/bron
+          ./configure --prefix=/tmp/ff --install-name-dir=@rpath --enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-securetransport --enable-zlib
+          make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null
+      - run: BUNDEL=1 ./mac/bouw.sh
+      - name: Uitproberen
+        run: |
+          ! otool -L Mediacentrum.app/Contents/MacOS/mediacentrum Mediacentrum.app/Contents/Frameworks/* | grep -E '/opt/homebrew|/tmp/ff'
+          codesign --verify --deep Mediacentrum.app
+          mv /tmp/ff /tmp/ff-weg; mkdir -p proef data
+          MC_DIR=$PWD/data Mediacentrum.app/Contents/MacOS/mediacentrum --proef windows/proef.txt proef; mv /tmp/ff-weg /tmp/ff
+          ls -la proef
+      - run: ditto -c -k --keepParent Mediacentrum.app Mediacentrum-mac.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: proef-mac, path: proef/*.png }
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: Mediacentrum-mac.zip }
+
+  uitgave:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { path: uit }
+      - run: gh release create "$GITHUB_REF_NAME" uit/windows/Mediacentrum-Setup.exe uit/mac/Mediacentrum-mac.zip --title "Mediacentrum ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

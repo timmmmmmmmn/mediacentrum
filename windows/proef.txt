@@ -1,0 +1,16 @@
+laad 4
+schot start
+muis 600 640
+wacht 0.4
+op
+wacht 0.6
+ok
+laad 2
+schot fotos
+start
+neer
+wacht 0.5
+schot films
+film
+laad 3
+schot film

@@ -1,0 +1,11 @@
+Mediacentrum gebruikt onder andere:
+
+FFmpeg (https://ffmpeg.org), onder de GNU Lesser General Public License 2.1 of later.
+  FFmpeg staat als losse bibliotheken bij de app en mag door een eigen versie worden vervangen.
+  Broncode: https://github.com/FFmpeg/FFmpeg (tak release/9.1). Windows-bouw: https://github.com/BtbN/FFmpeg-Builds
+  Licentie: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+librespot (https://github.com/librespot-org/librespot), MIT-licentie.
+wgpu, winit, cpal, swash, tiny-skia en andere Rust-pakketten, onder MIT, Apache 2.0 of BSD. Zie Cargo.lock.
+
+Mediacentrum is een eigen project en hoort niet bij Microsoft, Spotify of Jottacloud.
+Windows Media Center is een merk van Microsoft.

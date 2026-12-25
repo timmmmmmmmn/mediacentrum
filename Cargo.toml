@@ -1,0 +1,45 @@
+[package]
+name = "mediacentrum"
+version = "0.2.0"
+edition = "2024"
+
+[dependencies]
+wgpu = "30"
+winit = "0.30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+swash = "0.2.10"
+tiny-skia = "0.12"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff"] }
+ureq = { version = "2.12", features = ["json", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quick-xml = "0.38"
+chrono = "0.4"
+cpal = "0.16"
+rfd = "0.15"
+arboard = { version = "3", default-features = false }
+flate2 = "1"
+base64 = "0.22"
+libc = "0.2"
+librespot = { version = "0.8.0", default-features = false, features = ["native-tls"] }
+librespot-oauth = "0.8.0"
+protobuf = "=3.7.2"
+http = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+lto = "thin"
+strip = true
+panic = "unwind"
