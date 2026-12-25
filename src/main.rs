@@ -302,6 +302,7 @@ fn proof(script: &str, out: &str) {
                 frame(&mut a, &mut g, &mut c, w, h, 0.0);
                 g.shot(&mut c, w, h, &format!("{out}/{v}.png"));
             }
+            "zoek" => update::check(false),
             "film" => {
                 if let Ok(f) = std::env::var("MC_FILM") {
                     film::open(&mut a.x, &f);

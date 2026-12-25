@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mediacentrum voor Windows en Mac</title>
+<meta name="description" content="Het mediacentrum van vroeger, opnieuw gemaakt. Je Spotify-muziek, foto's, films en live-tv in één rustig menu. Gratis voor Windows en Mac.">
+<meta name="theme-color" content="#08183f">
+<meta property="og:title" content="Mediacentrum">
+<meta property="og:description" content="Je muziek, foto's, films en tv in één rustig menu. Gratis voor Windows en Mac.">
+<meta property="og:image" content="https://mediacentrum.timvanbergen.nl/img/deel.jpg">
+<link rel="icon" href="/img/icoon.png">
+<style>
+  :root { --ink: #fff; --soft: #b9d6ef; --link: #6fc3e8; --edge: rgba(170, 215, 245, .55); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink); min-height: 100vh;
+    font: 18px/1.55 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    background:
+      radial-gradient(46vw 22rem at 82% 40rem, rgba(40, 140, 200, .55), transparent 72%),
+      radial-gradient(60vw 44rem at 64% 14rem, rgba(20, 80, 150, .55), transparent 75%),
+      linear-gradient(#07163a, #0a2a68 46rem, #071e58 80rem, #061643);
+  }
+  a { color: var(--link); }
+  h1, h2, .menu button { font-weight: 300; font-family: "Segoe UI Light", "Segoe UI", "Helvetica Neue", system-ui, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 56px); }
+  header { padding: clamp(48px, 9vh, 104px) 0 clamp(36px, 6vh, 64px); }
+  h1 { font-size: clamp(46px, 8vw, 104px); line-height: 1; margin: 0 0 22px; letter-spacing: -.02em; }
+  header p { max-width: 35em; margin: 0 0 30px; font-size: clamp(18px, 2vw, 22px); color: var(--soft); text-wrap: pretty; }
+  .get { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: block; padding: 13px 26px 14px; text-decoration: none; color: #fff; font-weight: 600; font-size: 19px; border-radius: 3px;
+    border: 1px solid rgba(150, 200, 235, .4); background: linear-gradient(rgba(120, 170, 210, .22), rgba(30, 70, 120, .22));
+  }
+  .btn small { display: block; font-weight: 400; font-size: 14px; color: var(--soft); }
+  .btn.main, .btn:hover { border-color: #cfeaff; background: linear-gradient(rgba(170, 210, 240, .5), rgba(50, 105, 160, .5) 50%, rgba(35, 85, 140, .55)); box-shadow: 0 0 14px rgba(110, 190, 240, .35); }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+  .show { display: grid; grid-template-columns: minmax(190px, 250px) 1fr; gap: clamp(20px, 4vw, 56px); align-items: center; }
+  .menu [role=tablist] { display: flex; flex-direction: column; }
+  .menu button {
+    all: unset; cursor: pointer; font-weight: 300; font-family: "Segoe UI Light", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+    font-size: 34px; line-height: 1.5; color: rgba(160, 205, 240, .72); transform-origin: left; transition: color .2s, transform .2s;
+  }
+  .menu button:hover { color: rgba(210, 235, 255, .9); }
+  .menu button[aria-selected=true] { color: #fff; transform: scale(1.22); }
+  .menu button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .menu p { margin: 22px 0 0; color: var(--soft); min-height: 6.4em; font-size: 17px; }
+  .screen { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--edge); box-shadow: 0 24px 70px rgba(0, 5, 30, .6); overflow: hidden; background: #08183f; }
+  .screen img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .35s; }
+  .screen img.on { opacity: 1; }
+
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 40px clamp(28px, 5vw, 72px); padding: clamp(64px, 10vh, 110px) 0; }
+  h2 { font-size: 34px; line-height: 1.2; margin: 0 0 10px; }
+  .facts p { margin: 0; color: var(--soft); text-wrap: pretty; }
+  .start { border-top: 1px solid rgba(150, 200, 235, .25); padding: 48px 0 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 32px clamp(28px, 5vw, 72px); }
+  .start p { margin: 0; color: var(--soft); }
+  footer { padding: 26px 0 60px; font-size: 15px; color: #8fb4d6; border-top: 1px solid rgba(150, 200, 235, .25); }
+  footer p { margin: 0 0 6px; max-width: 60em; }
+  @media (max-width: 800px) {
+    .show { grid-template-columns: 1fr; }
+    .screen { order: -1; }
+    .menu [role=tablist] { flex-flow: row wrap; column-gap: 22px; }
+    .menu button { font-size: 26px; }
+    .menu button[aria-selected=true] { transform: none; }
+    .menu p { margin-top: 10px; min-height: 5em; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Mediacentrum</h1>
+    <p>Weet je nog, dat blauwe menu op de tv? Het is terug, helemaal opnieuw gemaakt, met je Spotify-muziek, je foto's, films en live-tv.</p>
+    <div class="get">
+      <a class="btn main" href="/download/windows" data-os="win">Download voor Windows<small>Windows 10 en 11, gratis</small></a>
+      <a class="btn" href="/download/mac" data-os="mac">Download voor Mac<small>Apple-chip, macOS 12 of nieuwer, gratis</small></a>
+    </div>
+  </header>
+
+  <section class="show" aria-label="Zo ziet het eruit">
+    <div class="menu">
+      <div role="tablist" aria-orientation="vertical">
+        <button role="tab" aria-selected="true" aria-controls="scherm" data-p="muziek" data-t="Je albums, artiesten en afspeellijsten uit Spotify, naast de muziek op je computer. Voor Spotify heb je Premium nodig.">Muziek</button>
+        <button role="tab" aria-selected="false" aria-controls="scherm" tabindex="-1" data-p="films" data-t="Films en series van je eigen IPTV-abonnement en de videobestanden op je computer.">Films</button>
+        <button role="tab" aria-selected="false" aria-controls="scherm" tabindex="-1" data-p="tv" data-t="Live-tv met een gids, pauzeren en opnemen. Je gebruikt je eigen IPTV-abonnement, er zitten geen zenders bij.">Tv</button>
+        <button role="tab" aria-selected="false" aria-controls="scherm" tabindex="-1" data-p="fotos" data-t="Foto's en video's uit je eigen mappen en uit Jottacloud, ook als diavoorstelling met muziek.">Foto's</button>
+      </div>
+      <p id="uitleg"></p>
+    </div>
+    <div class="screen" id="scherm" role="tabpanel">
+      <img class="on" src="/img/muziek.webp" data-p="muziek" alt="De muziekbibliotheek met een raster van albumhoezen" width="1600" height="900">
+      <img src="/img/films.webp" data-p="films" alt="De filmbibliotheek met posters" loading="lazy" width="1600" height="900">
+      <img src="/img/tv.webp" data-p="tv" alt="De tv-gids met zenders en programma's" loading="lazy" width="1600" height="900">
+      <img src="/img/fotos.webp" data-p="fotos" alt="De fotobibliotheek met mappen" loading="lazy" width="1600" height="900">
+    </div>
+  </section>
+
+  <section class="facts">
+    <div><h2>Vanaf de bank</h2><p>Alles werkt met pijltjestoetsen, Enter en Escape. Een afstandsbediening of klein toetsenbord is dus genoeg, en met de muis gaat het net zo goed.</p></div>
+    <div><h2>Snel en licht</h2><p>Gemaakt in Rust, met een eigen tekenmotor op je videokaart. Er zit geen webbrowser in verstopt.</p></div>
+    <div><h2>Werkt zichzelf bij</h2><p>Is er een nieuwe versie, dan vraagt de app of je hem wilt. Je logins en instellingen blijven staan.</p></div>
+  </section>
+
+  <section class="start">
+    <div><h2>De eerste keer op Windows</h2><p>Windows kent de maker nog niet en waarschuwt daarom. Klik op Meer informatie en dan op Toch uitvoeren. Je hebt geen beheerdersrechten nodig.</p></div>
+    <div><h2>De eerste keer op een Mac</h2><p>Pak de zip uit en sleep de app naar Programma's. Houdt je Mac hem tegen, kies dan in Systeeminstellingen, bij Privacy en beveiliging, voor Open toch.</p></div>
+  </section>
+
+  <footer>
+    <p>Gemaakt door <a href="https://timvanbergen.nl">Tim van Bergen</a>. De broncode staat op <a href="https://github.com/timmmmmmmmn/mediacentrum">GitHub</a>.</p>
+    <p>Dit is een eigen project en hoort niet bij Microsoft, Spotify of Jottacloud. De albums, films en zenders op de plaatjes zijn verzonnen.</p>
+  </footer>
+</div>
+<script>
+  const tabs = [...document.querySelectorAll('[role=tab]')], text = document.getElementById('uitleg');
+  function pick(t, focus) {
+    for (const b of tabs) { const on = b === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
+    document.querySelectorAll('.screen img').forEach(i => i.classList.toggle('on', i.dataset.p === t.dataset.p));
+    text.textContent = t.dataset.t;
+    if (focus) t.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.onclick = () => pick(t);
+    t.onkeydown = e => {
+      const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
+    };
+  });
+  pick(tabs[0]);
+  if (/Mac/.test(navigator.platform)) document.querySelectorAll('.btn').forEach(b => b.classList.toggle('main', b.dataset.os === 'mac'));
+</script>
+</body>
+</html>
