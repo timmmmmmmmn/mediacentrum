@@ -29,6 +29,8 @@ pub enum Cmd {
     Login,
     Logout,
     Load(String, f64),
+    /// Hetzelfde nummer nog eens, met een nieuwe verbinding.
+    Again,
     Preload(String),
     Play,
     Pause,
@@ -50,6 +52,13 @@ pub struct State {
     pub at: Option<(Instant, f64)>,
     pub ended: bool,
     pub failed: bool,
+    /// Waarom iets niet speelt, in gewone taal.
+    pub why: Option<String>,
+    /// Het account heeft geen Premium.
+    pub free: bool,
+    /// Wat er nu geladen is, en hoe vaak dat al opnieuw is geprobeerd.
+    now: String,
+    again: u32,
     pub found: Option<(String, Vec<T>)>,
 }
 static TX: OnceLock<UnboundedSender<Cmd>> = OnceLock::new();
@@ -67,6 +76,32 @@ pub fn send(c: Cmd) {
 }
 pub fn known() -> bool {
     store::dir().join("spotify/credentials.json").exists()
+}
+
+pub const FREE: &str = "Dit Spotify-account heeft geen Premium. Zonder Premium kan het Mediacentrum geen Spotify afspelen.";
+
+/// Meldingen van librespot, om te kunnen zeggen waaróm iets niet speelt.
+pub fn heard(t: &str) {
+    if t.contains("librespot does not support") {
+        state(|s| {
+            s.free = true;
+            s.error = Some(FREE.into());
+            s.why = Some(FREE.into());
+            s.failed = true;
+        });
+        // Hierna zou librespot het hele programma afsluiten. Alleen deze taak laten stoppen.
+        panic!("geen Premium");
+    }
+    let w = if t.contains("Unable to load key") {
+        "Spotify geeft de sleutel voor dit nummer niet aan dit account."
+    } else if t.contains("Track is unavailable") || t.contains("is not available") || t.contains("no alternatives") {
+        "Dit nummer is niet beschikbaar in jouw land."
+    } else if t.contains("Unable to load audio item") || t.contains("Unable to load encrypted file") {
+        "Het nummer kon niet worden opgehaald bij Spotify."
+    } else {
+        return;
+    };
+    state(|s| s.why = Some(w.into()));
 }
 
 /// Geeft het geluid door aan onze eigen uitgang.
@@ -131,9 +166,38 @@ pub fn start(audio: Arc<Audio>) {
                             b.playlists.clear();
                         });
                     }
-                    Cmd::Load(uri, at) => {
-                        if live.as_ref().is_none_or(|l| l.session.is_invalid()) {
+                    c @ (Cmd::Load(..) | Cmd::Again) => {
+                        let (uri, at) = match c {
+                            Cmd::Load(uri, at) => {
+                                state(|s| {
+                                    s.now = uri.clone();
+                                    s.again = 0;
+                                    s.why = None;
+                                });
+                                (uri, at)
+                            }
+                            _ => {
+                                if let Some(l) = live.take() {
+                                    l.player.stop();
+                                    l.session.shutdown();
+                                }
+                                let u = state(|s| s.now.clone());
+                                if u.is_empty() {
+                                    continue;
+                                }
+                                (u, 0.0)
+                            }
+                        };
+                        // De verbinding valt na een tijd stilte soms weg: rustig een paar keer opnieuw.
+                        for n in 0..4u64 {
+                            if live.as_ref().is_some_and(|l| !l.session.is_invalid()) || state(|s| s.free) || !known() {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(700 * n)).await;
                             live = connect(&audio, false).await;
+                        }
+                        if state(|s| s.free) {
+                            live = None;
                         }
                         match (&live, SpotifyUri::from_uri(&uri)) {
                             (Some(l), Ok(u)) => {
@@ -148,7 +212,10 @@ pub fn start(audio: Arc<Audio>) {
                                 });
                                 l.player.load(u, true, (at * 1000.0) as u32);
                             }
-                            _ => state(|s| s.failed = true),
+                            _ => state(|s| {
+                                s.why = Some(if s.free { FREE.into() } else if !known() { "Je bent niet ingelogd bij Spotify.".into() } else { format!("Er is geen verbinding met Spotify ({}).", s.error.as_deref().unwrap_or("onbekende fout")) });
+                                s.failed = true;
+                            }),
                         }
                     }
                     Cmd::Preload(uri) => {
@@ -171,6 +238,7 @@ pub fn start(audio: Arc<Audio>) {
                         }
                     }
                     Cmd::Stop => {
+                        state(|s| s.now.clear());
                         GOING.store(false, Relaxed);
                         if audio.owns(OWNER.load(Relaxed)) {
                             audio.flush();
@@ -222,6 +290,7 @@ pub fn start(audio: Arc<Audio>) {
 async fn connect(audio: &Arc<Audio>, browser: bool) -> Option<Live> {
     state(|s| {
         s.busy = true;
+        s.free = false;
         s.error = None;
     });
     change(|_| ());
@@ -289,7 +358,24 @@ async fn try_connect(audio: &Arc<Audio>, browser: bool) -> Result<Live, String> 
                     s.at = at(position_ms);
                 }),
                 PlayerEvent::EndOfTrack { .. } => state(|s| s.ended = true),
-                PlayerEvent::Unavailable { .. } => state(|s| s.failed = true),
+                PlayerEvent::Unavailable { track_id, .. } => {
+                    // Gaat het over een ander nummer (het volgende, dat alvast wordt klaargezet), dan
+                    // speelt het huidige gewoon door.
+                    let uri = track_id.to_uri().unwrap_or_default();
+                    let retry = state(|s| {
+                        if s.now != uri {
+                            return false;
+                        }
+                        s.again += 1;
+                        if s.again > 1 {
+                            s.failed = true;
+                        }
+                        s.again == 1
+                    });
+                    if retry {
+                        send(Cmd::Again);
+                    }
+                }
                 _ => {}
             }
         }
@@ -511,4 +597,35 @@ pub fn probe() {
         }
         println!("zoeken: {:?}", crate::spotbieb::search(&s, "vivaldi four seasons").await.map(|l| l.len()));
     });
+    // Echt afspelen, zonder geluid: twee nummers kort achter elkaar.
+    start(Audio::start(0.0, true));
+    std::thread::sleep(Duration::from_secs(4));
+    for uri in ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:7qiZfU4dY1lWllzX7mPBI3"] {
+        send(Cmd::Load(uri.into(), 0.0));
+        let t = Instant::now();
+        std::thread::sleep(Duration::from_millis(300));
+        while t.elapsed().as_secs() < 15 && pos() < 3.0 && !state(|s| s.failed) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        println!("{uri}: {:.1} s gespeeld na {:.1} s, mislukt: {}", pos(), t.elapsed().as_secs_f32(), state(|s| s.failed));
+    }
+    let wait = |n: u64| std::thread::sleep(Duration::from_millis(n));
+    send(Cmd::Preload("spotify:track:0000000000000000000001".into()));
+    wait(3000);
+    println!("volgende nummer kapot: het huidige {}", if state(|s| s.failed) { "STOPT" } else { "speelt door" });
+    send(Cmd::Again);
+    wait(500);
+    let t = Instant::now();
+    while t.elapsed().as_secs() < 15 && !(pos() > 1.0 && state(|s| s.playing && !s.loading)) {
+        wait(50);
+    }
+    println!("na nieuwe verbinding: {:.1} s gespeeld, na {:.1} s", pos(), t.elapsed().as_secs_f32());
+    send(Cmd::Load("spotify:track:0000000000000000000001".into(), 0.0));
+    let t = Instant::now();
+    wait(300);
+    while t.elapsed().as_secs() < 20 && !state(|s| s.failed) {
+        wait(50);
+    }
+    println!("onbestaand nummer: mislukt {} na {:.1} s, reden {:?}", state(|s| s.failed), t.elapsed().as_secs_f32(), state(|s| s.why.clone()));
+    send(Cmd::Stop);
 }

@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "mediacentrum"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -2348,6 +2348,7 @@ dependencies = [
  "libc",
  "librespot",
  "librespot-oauth",
+ "log",
  "pollster",
  "protobuf",
  "quick-xml 0.38.4",

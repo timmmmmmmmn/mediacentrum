@@ -92,7 +92,8 @@ Av *mc_open(const char *url, const char *ua, const char *headers, int want_video
     if (headers && *headers) av_dict_set(&o, "headers", headers, 0);
     if (!strncmp(url, "http", 4)) {
         av_dict_set(&o, "reconnect", "1", 0);
-        av_dict_set(&o, "reconnect_streamed", "1", 0);
+        // Geen reconnect_streamed: stuurt een server geen lengte mee (veel zenderlijsten), dan ziet
+        // FFmpeg elk gewoon einde als storing en blijft eindeloos opnieuw verbinden.
         av_dict_set(&o, "reconnect_on_network_error", "1", 0);
         av_dict_set(&o, "reconnect_delay_max", "4", 0);
         av_dict_set(&o, "rw_timeout", "15000000", 0);

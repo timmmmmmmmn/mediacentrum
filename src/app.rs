@@ -296,19 +296,30 @@ impl App {
         let x = &mut self.x;
         let Some((s, t)) = &x.toast else { return };
         let age = x.time - t;
-        if age > 4.0 {
+        // Een lange melding krijgt meer regels en blijft langer staan.
+        let mut lines = vec![String::new()];
+        for w in s.split(' ') {
+            let l = lines.last_mut().unwrap();
+            let new = if l.is_empty() { w.to_string() } else { format!("{l} {w}") };
+            if !l.is_empty() && lines.len() < 3 && c.width(&new, 22.0, W::Semibold) > 760.0 { lines.push(w.into()) } else { *lines.last_mut().unwrap() = new }
+        }
+        let stay = if lines.len() > 1 { 9.0 } else { 4.0 };
+        if age > stay {
             x.toast = None;
             return;
         }
-        let a = (age / 0.2).min(1.0).min((4.0 - age) / 0.4);
-        let w = c.width(s, 22.0, W::Semibold).min(c.w - 160.0) + 48.0;
-        let q = r(c.w / 2.0 - w / 2.0, 606.0, w, 52.0);
+        let a = (age / 0.2).min(1.0).min((stay - age) / 0.4);
+        let w = lines.iter().map(|l| c.width(l, 22.0, W::Semibold)).fold(0.0, f32::max).min(c.w - 160.0) + 48.0;
+        let h = 22.0 + 30.0 * lines.len() as f32;
+        let q = r(c.w / 2.0 - w / 2.0, 658.0 - h, w, h);
         c.push();
         c.alpha(a);
         c.glow(q, 4.0, 18.0, al(hex(0x000A20), 0.5));
         c.grad4(q, 4.0, [hex(0x4A86AA), hex(0x174672), hex(0x2C6690), hex(0x153F67)]);
         c.stroke(q, 4.0, 1.8, al(hex(0xA9C9DC), 0.8), al(hex(0x7FA6C0), 0.6));
-        c.text_fit(s, q.x + 24.0, q.cy(), w - 46.0, 22.0, W::Semibold, WHITE);
+        for (i, l) in lines.iter().enumerate() {
+            c.text_fit(l, q.x + 24.0, q.y + 26.0 + 30.0 * i as f32, w - 46.0, 22.0, W::Semibold, WHITE);
+        }
         c.pop();
         x.moving = true;
     }

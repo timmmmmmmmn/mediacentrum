@@ -1,6 +1,6 @@
 [package]
 name = "mediacentrum"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 
 [dependencies]
@@ -22,6 +22,7 @@ arboard = { version = "3", default-features = false }
 flate2 = "1"
 base64 = "0.22"
 libc = "0.2"
+log = "0.4"
 librespot = { version = "0.8.0", default-features = false, features = ["native-tls"] }
 librespot-oauth = "0.8.0"
 protobuf = "=3.7.2"

@@ -23,6 +23,7 @@ mod radio;
 mod slides;
 mod speler;
 mod licht;
+mod logboek;
 mod spotbieb;
 mod spotify;
 mod start;
@@ -303,6 +304,7 @@ fn proof(script: &str, out: &str) {
                 g.shot(&mut c, w, h, &format!("{out}/{v}.png"));
             }
             "zoek" => update::check(false),
+            "zeg" => a.x.say(v),
             "film" => {
                 if let Ok(f) = std::env::var("MC_FILM") {
                     film::open(&mut a.x, &f);
@@ -325,8 +327,12 @@ fn proof(script: &str, out: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    logboek::start();
     if args.len() == 2 && args[1] == "--proef-spotify" {
         return spotify::probe();
+    }
+    if args.len() > 2 && args[1] == "--proef-stream" {
+        std::process::exit(!av::probe(&args[2..]) as i32);
     }
     if args.len() == 4 && args[1] == "--proef" {
         return proof(&args[2], &args[3]);

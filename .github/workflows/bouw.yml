@@ -70,7 +70,8 @@ jobs:
           ! otool -L Mediacentrum.app/Contents/MacOS/mediacentrum Mediacentrum.app/Contents/Frameworks/* | grep -E '/opt/homebrew|/tmp/ff'
           codesign --verify --deep Mediacentrum.app
           mv /tmp/ff /tmp/ff-weg; mkdir -p proef data
-          MC_DIR=$PWD/data Mediacentrum.app/Contents/MacOS/mediacentrum --proef windows/proef.txt proef; mv /tmp/ff-weg /tmp/ff
+          MC_DIR=$PWD/data Mediacentrum.app/Contents/MacOS/mediacentrum --proef windows/proef.txt proef
+          MC_DIR=$PWD/data Mediacentrum.app/Contents/MacOS/mediacentrum --proef-stream https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8; mv /tmp/ff-weg /tmp/ff
           ls -la proef
       - run: ditto -c -k --keepParent Mediacentrum.app Mediacentrum-mac.zip
       - uses: actions/upload-artifact@v4

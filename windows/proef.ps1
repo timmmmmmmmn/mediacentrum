@@ -17,6 +17,10 @@ Need ($p.ExitCode -eq 0) "proef zonder fouten ($($p.ExitCode))"
 Get-ChildItem proef\*.png | ForEach-Object { "$($_.Name) $($_.Length)" }
 Need ((Get-ChildItem proef\*.png).Count -eq 4) 'vier plaatjes'
 $env:MC_FILM = $null
+$p = Start-Process $app "--proef-stream https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8" -PassThru
+Need ($p.WaitForExit(60000)) 'stream klaar'
+Get-Content data\logboek.txt -Tail 6
+Need ($p.ExitCode -eq 0) 'stream via https speelt'
 
 $p = Start-Process $app -PassThru
 Start-Sleep 8

@@ -361,6 +361,10 @@ fn updates() -> Menu {
                 x.todo.push(Cmd::Home);
                 crate::update::check(true);
             }),
+            go("Logboek kopiëren", |x| {
+                let ok = arboard::Clipboard::new().and_then(|mut c| c.set_text(crate::logboek::tail())).is_ok();
+                x.say(if ok { "Het logboek is gekopieerd. Je kunt het nu ergens plakken." } else { "Kopiëren lukte niet" });
+            }),
             ("Automatisch zoeken bij het starten".into(), if on { "aan" } else { "uit" }.into(), act(move |_| store::set("bijwerken", json!(!on)))),
         ]
     })

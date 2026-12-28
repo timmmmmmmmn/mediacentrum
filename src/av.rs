@@ -56,6 +56,56 @@ unsafe extern "C" {
 }
 
 pub const UA: &str = "IPTIMTV/1.0";
+/// Sommige aanbieders weigeren onbekende spelers; dan melden we ons als VLC (net als de keuze in IPTIMTV).
+const UA2: &str = "VLC/3.0.21 LibVLC/3.0.21";
+
+/// Wie nu een webstream open heeft. Een nieuwe wacht even tot de vorige dicht is, want veel
+/// aanbieders staan maar één verbinding toe.
+static LINE: Mutex<()> = Mutex::new(());
+
+/// Dezelfde stream in het andere formaat: ts wordt m3u8 en andersom.
+fn other_format(url: &str) -> Option<String> {
+    let (p, q) = url.split_once('?').map(|(a, b)| (a, format!("?{b}"))).unwrap_or((url, String::new()));
+    if !p.contains("/live/") {
+        return None;
+    }
+    p.strip_suffix(".ts").map(|b| format!("{b}.m3u8{q}")).or_else(|| p.strip_suffix(".m3u8").map(|b| format!("{b}.ts{q}")))
+}
+/// Alle manieren om iets te openen, de gewone eerst.
+fn ways(url: &str) -> Vec<(String, &'static str)> {
+    let mut v = vec![(url.to_string(), UA)];
+    if url.starts_with("http") {
+        let o = other_format(url);
+        v.extend(o.clone().map(|o| (o, UA)));
+        v.push((url.into(), UA2));
+        v.extend(o.map(|o| (o, UA2)));
+    }
+    v
+}
+/// De foutmelding van FFmpeg in gewone taal.
+fn plain(e: &str, web: bool) -> String {
+    let has = |l: &[&str]| l.iter().any(|x| e.contains(x));
+    let t = if has(&["401"]) {
+        "De aanbieder accepteert je login niet."
+    } else if has(&["403"]) {
+        "De aanbieder weigert de verbinding. Misschien kijkt er al iemand met dit abonnement."
+    } else if has(&["404"]) {
+        "Dit staat niet meer bij de aanbieder."
+    } else if has(&["5XX", "4XX", "429"]) {
+        "De aanbieder heeft een storing of is te druk."
+    } else if has(&["No such file"]) {
+        "Het bestand is er niet meer."
+    } else if has(&["Permission denied"]) {
+        "Het Mediacentrum mag dit bestand niet lezen."
+    } else if has(&["Invalid data", "End of file"]) {
+        if web { "De aanbieder stuurt geen beeld of geluid." } else { "Het bestand is beschadigd of geen video of muziek." }
+    } else if web {
+        "Er is geen verbinding met de aanbieder."
+    } else {
+        ""
+    };
+    if t.is_empty() { e.into() } else { format!("{t} ({e})") }
+}
 
 /// Een geopend bestand of stream (nog zonder afspeelthread).
 pub struct Media {
@@ -73,8 +123,11 @@ fn cs(s: &str) -> CString {
 }
 impl Media {
     pub fn open(url: &str, headers: &str, video: bool, hw: bool, rate: u32, abort: Arc<AtomicI32>) -> Result<Media, String> {
+        Media::open_as(url, UA, headers, video, hw, rate, abort)
+    }
+    pub fn open_as(url: &str, ua: &str, headers: &str, video: bool, hw: bool, rate: u32, abort: Arc<AtomicI32>) -> Result<Media, String> {
         let mut err = [0 as c_char; 200];
-        let p = unsafe { mc_open(cs(url).as_ptr(), cs(UA).as_ptr(), cs(headers).as_ptr(), video as c_int, hw as c_int, rate as c_int, Arc::as_ptr(&abort), err.as_mut_ptr(), 200) };
+        let p = unsafe { mc_open(cs(url).as_ptr(), cs(ua).as_ptr(), cs(headers).as_ptr(), video as c_int, hw as c_int, rate as c_int, Arc::as_ptr(&abort), err.as_mut_ptr(), 200) };
         if p.is_null() {
             return Err(unsafe { CStr::from_ptr(err.as_ptr()) }.to_string_lossy().into_owned());
         }
@@ -157,6 +210,8 @@ struct Shared {
     subs: VecDeque<(f64, f64, String)>,
     info: Info,
     opened: bool,
+    /// Deze poging kreeg de stream open.
+    fresh: bool,
     error: Option<String>,
     ended: bool,
     seek: Option<f64>,
@@ -189,23 +244,55 @@ impl AvPlayer {
         let p = AvPlayer { s: s.clone(), abort: abort.clone(), paused: paused.clone(), audio: audio.clone(), id, live };
         let (url, headers, audio) = (url.to_string(), headers.to_string(), audio.clone());
         std::thread::spawn(move || {
+            let web = url.starts_with("http");
+            // Even wachten tot de vorige stream dicht is, maar nooit lang.
+            let mut line = None;
+            let since = Instant::now();
+            while web && line.is_none() && since.elapsed().as_secs() < 4 && abort.load(Relaxed) == 0 {
+                line = LINE.try_lock().ok();
+                if line.is_none() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            let ways = ways(&url);
+            let (mut way, mut first) = (0, None::<String>);
             let mut tries = 0;
             let mut at = at;
             loop {
-                let r = run(&url, &headers, video, at, &s, &abort, &paused, &audio, id);
+                let began = Instant::now();
+                s.lock().unwrap().fresh = false;
+                let r = run(&ways[way].0, ways[way].1, &headers, video, at, &s, &abort, &paused, &audio, id);
+                let fresh = s.lock().unwrap().fresh;
+                if let (Err(e), 0) = (&r, abort.load(Relaxed)) {
+                    crate::logboek::write(&format!("afspelen, manier {}: {e}", way + 1));
+                    first.get_or_insert(e.clone());
+                }
+                // Niet open gekregen: eerst de andere manieren, tenzij de server gewoon niet reageert.
+                if !fresh && r.is_err() && abort.load(Relaxed) == 0 && way + 1 < ways.len() && began.elapsed().as_secs() < 10 {
+                    way += 1;
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                if !fresh {
+                    way = 0;
+                }
+                if began.elapsed().as_secs() > 30 && fresh {
+                    tries = 0;
+                }
                 if abort.load(Relaxed) != 0 {
                     return;
                 }
                 // Een live zender die wegvalt: een paar keer opnieuw proberen.
-                if live && tries < 5 {
+                if live && tries < if fresh || s.lock().unwrap().opened { 5 } else { 1 } {
                     tries += 1;
                     at = 0.0;
+                    s.lock().unwrap().ended = false;
                     std::thread::sleep(Duration::from_millis(400 * tries));
                     continue;
                 }
                 let mut g = s.lock().unwrap();
                 match r {
-                    Err(e) if !g.opened => g.error = Some(e),
+                    Err(e) if !g.opened => g.error = Some(plain(first.as_deref().unwrap_or(&e), web)),
                     _ => g.ended = true,
                 }
                 return;
@@ -309,17 +396,20 @@ impl Drop for AvPlayer {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(url: &str, headers: &str, video: bool, at: f64, s: &Mutex<Shared>, abort: &Arc<AtomicI32>, paused: &AtomicBool, audio: &Audio, id: u64) -> Result<(), String> {
-    let m = Media::open(url, headers, video, true, audio.rate, abort.clone())?;
+fn run(url: &str, ua: &str, headers: &str, video: bool, at: f64, s: &Mutex<Shared>, abort: &Arc<AtomicI32>, paused: &AtomicBool, audio: &Audio, id: u64) -> Result<(), String> {
+    let m = Media::open_as(url, ua, headers, video, true, audio.rate, abort.clone())?;
     {
         let mut g = s.lock().unwrap();
         g.info = m.info();
         g.opened = true;
+        g.fresh = true;
         g.has_sound = g.info.has_audio != 0;
         g.frames.clear();
         g.wall = None;
         g.recording = false;
     }
+    // De klok hoort bij dit stuk, niet bij wat er hiervoor speelde.
+    audio.push(id, &[], Some(at));
     if at > 1.0 {
         unsafe { mc_seek(m.p, at) };
     }
@@ -478,4 +568,37 @@ pub fn sound(path: &str, rate: u32) -> Option<Vec<f32>> {
         }
     }
     (!v.is_empty()).then_some(v)
+}
+
+/// `--proef-stream adres`: opent en speelt een stream vier tellen, zonder geluid.
+pub fn probe(urls: &[String]) -> bool {
+    let audio = Audio::start(0.0, true);
+    let mut ok = true;
+    for (n, u) in urls.iter().enumerate() {
+        let t = Instant::now();
+        let p = AvPlayer::play(&audio, u, "", true, u.contains("/live/"), 0.0);
+        let mut frames = 0;
+        while t.elapsed().as_secs() < 25 && p.error().is_none() && !p.ended() && p.pos() < 4.0 {
+            frames += p.frame().is_some() as u32;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let i = p.info();
+        let good = p.error().is_none() && (frames > 20 || i.has_video == 0 && p.pos() > 1.0);
+        ok &= good;
+        crate::logboek::write(&format!("proef {}: {} · {frames} beelden, {:.1} s in {:.1} s {}", n + 1, if good { "goed" } else { "FOUT" }, p.pos(), t.elapsed().as_secs_f32(), p.error().unwrap_or_default()));
+    }
+    ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn formats() {
+        assert_eq!(other_format("http://a/live/u/p/1.ts").as_deref(), Some("http://a/live/u/p/1.m3u8"));
+        assert_eq!(other_format("http://a/live/u/p/1.m3u8?x=1").as_deref(), Some("http://a/live/u/p/1.ts?x=1"));
+        assert_eq!(other_format("http://a/movie/u/p/1.mp4"), None);
+        assert_eq!(ways("/tmp/a.mp4").len(), 1);
+        assert_eq!(ways("http://a/live/u/p/1.ts").len(), 4);
+    }
 }

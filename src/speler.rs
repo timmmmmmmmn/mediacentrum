@@ -190,9 +190,12 @@ impl Speler {
         let (ended, failed) = if self.spot { spotify::state(|s| (s.ended, s.failed)) } else { self.av.as_ref().map(|a| (a.ended(), a.error().is_some())).unwrap_or_default() };
         if failed {
             let name = self.queue[self.at].title.clone();
+            let why = if self.spot { spotify::state(|s| s.why.clone()) } else { self.av.as_ref().and_then(|a| a.error()) };
+            crate::logboek::write(&format!("nummer overgeslagen: {}", why.as_deref().unwrap_or("onbekend")));
             self.fails += 1;
-            if self.fails > 3 || self.queue.len() < 2 { self.stop() } else { self.next() }
-            return Some(format!("“{name}” kan niet worden afgespeeld."));
+            if self.fails > 3 || self.spot && spotify::state(|s| s.free) || self.queue.len() < 2 { self.stop() } else { self.next() }
+            let why = why.map(|w| format!(" {w}")).unwrap_or_default();
+            return Some(format!("“{name}” kan niet worden afgespeeld.{why}"));
         }
         if ended && (!self.spot || self.audio.ahead() < 0.05) {
             self.next();
